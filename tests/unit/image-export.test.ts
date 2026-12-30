@@ -15,6 +15,16 @@ describe('imageBaseName', () => {
   });
 });
 
+describe('imageBaseName — long names', () => {
+  it('leaves room for the page number and the folder suffix, cutting between characters', () => {
+    const latin = imageBaseName(`${'a'.repeat(240)}-edited.pdf`);
+    expect(latin).toBe('a'.repeat(100));
+    expect(imageBaseName(`${'漢'.repeat(80)}.pdf`)).toBe('漢'.repeat(33)); // 3 bytes each
+    expect(imageBaseName(`${'😀'.repeat(60)}.pdf`)).toBe('😀'.repeat(25)); // never half a surrogate pair
+    expect(imageBaseName(`${'b'.repeat(99)} tail.pdf`)).toBe('b'.repeat(99)); // no space left at the end
+  });
+});
+
 describe('imageFileNames', () => {
   it('uses the position in the document, padded so that names sort in page order', () => {
     const names = imageFileNames('report', [2, 9, 10], 120, 'png');

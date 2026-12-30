@@ -8,6 +8,7 @@ import {
   dropFiles,
   expectPageCount,
   makePdf,
+  makeFaxScanPdf,
   downloadBytes,
   imageXObjectSizes,
   pageTexts,
@@ -59,6 +60,12 @@ async function inspectImage(page: Page, bytes: Uint8Array, mime: string, points:
     },
     { b64: Buffer.from(bytes).toString('base64'), mime, points },
   );
+}
+
+/** Wait until an export has got to page `n`; polls often, since fast machines do several pages a second. */
+async function exportReached(page: Page, n: number): Promise<void> {
+  const current = async () => Number(/Page (\d+)/.exec((await page.getByTestId('to-images-progress').allTextContents()).join())?.[1] ?? 0);
+  await expect.poll(current, { intervals: [30], timeout: 20_000 }).toBeGreaterThanOrEqual(n);
 }
 
 test.describe('PDF to images', () => {
@@ -151,6 +158,62 @@ test.describe('PDF to images', () => {
     expect(image.darkPixels).toBeGreaterThan(1000);
   });
 
+  test('shows and exports fax-encoded scans instead of blank pages', async ({ page }) => {
+    await openApp(page);
+    await uploadFiles(page, [{ name: 'scan.pdf', bytes: await makeFaxScanPdf() }]);
+    const canvas = page.getByTestId('page-canvas');
+    await expect(canvas).toHaveAttribute('data-render-status', 'done');
+    const onScreen = await canvas.evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data[0]);
+    expect(onScreen).toBeLessThan(20);
+    await openExportDialog(page);
+    const image = await inspectImage(page, await downloadBytes(await clickAndDownload(page, 'to-images-save')), 'image/png');
+    expect(image.darkPixels).toBeGreaterThan(image.width * image.height * 0.95);
+  });
+
+  test('a press outside the dialog does not stop a running export, but closes an idle dialog', async ({ page }) => {
+    await openApp(page);
+    await uploadPdf(page, 'long.pdf', Array.from({ length: 12 }, (_, i) => ({ label: `P${i + 1}` })));
+    await openExportDialog(page);
+    await page.getByTestId('to-images-save').click();
+    await expect(page.getByTestId('to-images-progress')).toBeVisible();
+    const download = page.waitForEvent('download');
+    await page.mouse.click(5, 700);
+    expect(Object.keys(unzipSync(await downloadBytes(await download)))).toHaveLength(12);
+    await expect(page.getByTestId('to-images-dialog')).toHaveCount(0);
+
+    await openExportDialog(page);
+    await page.mouse.click(5, 700);
+    await expect(page.getByTestId('to-images-dialog')).toHaveCount(0);
+  });
+
+  test('an export that ends during an import leaves Save blocked until the import is done', async ({ page }) => {
+    await openApp(page);
+    await uploadPdf(page, 'a.pdf', Array.from({ length: 8 }, (_, i) => ({ label: `A${i}` })));
+    await expectPageCount(page, 8);
+    // Hold the import of whatever is dropped next until the test lets it go.
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      const gate = new Promise<void>((resolve) => ((window as unknown as { letGo: () => void }).letGo = resolve));
+      File.prototype.arrayBuffer = async function (this: File) {
+        await gate;
+        return read.call(this);
+      };
+    });
+    await openExportDialog(page);
+    await page.getByTestId('to-images-dpi').selectOption('300');
+    const download = page.waitForEvent('download');
+    await page.getByTestId('to-images-save').click();
+    await exportReached(page, 1);
+    await dropFiles(page, [{ name: 'b.pdf', bytes: await makePdf([{ label: 'B' }]) }]);
+    await expect(page.getByTestId('to-images-progress')).toBeVisible({ timeout: 100 }); // dropped in time
+    await download;
+    await expect(page.getByTestId('to-images-dialog')).toHaveCount(0);
+    await expect(page.getByTestId('tb-save')).toBeDisabled();
+    await page.evaluate(() => (window as unknown as { letGo: () => void }).letGo());
+    await expectPageCount(page, 9);
+    await expect(page.getByTestId('tb-save')).toBeEnabled();
+  });
+
   test('can be stopped half way, saves nothing, and can then be run again', async ({ page }) => {
     await openApp(page);
     await uploadPdf(page, 'long.pdf', Array.from({ length: 30 }, (_, i) => ({ label: `P${i + 1}` })));
@@ -160,7 +223,7 @@ test.describe('PDF to images', () => {
     await openExportDialog(page);
     await page.getByTestId('to-images-dpi').selectOption('300');
     await page.getByTestId('to-images-save').click();
-    await expect(page.getByTestId('to-images-progress')).toContainText(/Page [3-9] of 30/);
+    await exportReached(page, 3);
     await page.keyboard.press('Escape'); // stops the export, does not close the dialog
     await expect(page.getByTestId('to-images-progress')).toHaveCount(0);
     await expect(page.getByTestId('to-images-dialog')).toBeVisible();
@@ -284,6 +347,90 @@ test.describe('images to PDF', () => {
     await expect(page.getByTestId('to-pdf-dialog')).toBeVisible();
     await expect(page.getByTestId('to-pdf-item')).toHaveCount(2);
     expect(downloads).toBe(0);
+  });
+});
+
+test.describe('images to PDF: awkward files', () => {
+  test('a truncated PNG is reported instead of freezing the app', async ({ page }) => {
+    await openApp(page);
+    const whole = makePng(200, 200);
+    const cut = { name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(whole.subarray(0, Math.floor(whole.length * 0.6))) };
+    await page.getByTestId('convert-to-pdf').click();
+    await page.getByTestId('to-pdf-input').setInputFiles([png('ok.png', 20, 20), cut]);
+    await page.getByTestId('to-pdf-save').click();
+    await expect(page.getByTestId('notice')).toContainText('Could not create the PDF: cut.png');
+    await page.getByTestId('to-pdf-cancel').click();
+    await uploadFiles(page, [{ name: cut.name, bytes: cut.buffer, mimeType: cut.mimeType }]);
+    await expect(page.getByTestId('notice')).toContainText('Could not open cut.png');
+  });
+
+  test('goes by content when the extension is wrong: a GIF named .png, a PDF named .jpg', async ({ page }) => {
+    await openApp(page);
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    await page.getByTestId('convert-to-pdf').click();
+    await page.getByTestId('to-pdf-input').setInputFiles([
+      { name: 'a.png', mimeType: 'image/png', buffer: gif },
+      { name: 'b.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await makePdf([{ label: 'One' }, { label: 'Two' }])) },
+    ]);
+    const bytes = await downloadBytes(await clickAndDownload(page, 'to-pdf-save'));
+    expect(await pageTexts(bytes)).toEqual(['', 'One', 'Two']);
+  });
+
+  test('keeps the notice about many unsupported files short, and previews cannot be dragged back in', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('convert-to-pdf').click();
+    await page.getByTestId('to-pdf-input').setInputFiles([
+      png('ok.png', 20, 20),
+      ...Array.from({ length: 30 }, (_, i) => ({ name: `IMG_${i}.HEIC`, mimeType: 'image/heic', buffer: Buffer.from('x') })),
+    ]);
+    await expect(page.getByTestId('notice')).toHaveText(/not IMG_0\.HEIC, IMG_1\.HEIC and 28 more$/);
+    // a dragged <img> carries itself as a file, which the dialog would add again
+    await expect(page.getByTestId('to-pdf-item').locator('img')).toHaveAttribute('draggable', 'false');
+  });
+});
+
+test.describe('dialog focus', () => {
+  test.beforeEach(async ({ page }) => {
+    await openApp(page);
+    await uploadPdf(page, 'doc.pdf', [{ label: 'One' }, { label: 'Two' }, { label: 'Three' }]);
+    await expectPageCount(page, 3);
+    await page.getByTestId('tb-view-grid').click();
+    await page.getByTestId('page-thumb').first().click();
+    await page.getByTestId('tb-menu').click();
+    await page.getByTestId('tb-images-to-pdf').click();
+    await expect(page.getByTestId('to-pdf-dialog')).toBeVisible();
+  });
+
+  test('Shift+Tab right after opening stays in the dialog', async ({ page }) => {
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Delete');
+    await expectPageCount(page, 3);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('to-pdf-dialog')).toHaveCount(0);
+  });
+
+  test('dismissing a notice keeps the focus in the dialog', async ({ page }) => {
+    await page.getByTestId('to-pdf-input').setInputFiles([{ name: 'a.heic', mimeType: 'image/heic', buffer: Buffer.from('x') }]);
+    await page.getByTestId('notice').click();
+    await expect(page.getByTestId('notice')).toHaveCount(0);
+    await page.keyboard.press('Delete');
+    await expectPageCount(page, 3);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('to-pdf-dialog')).toHaveCount(0);
+  });
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true });
+  test('a tap outside the dialog closes it without pressing what is behind it', async ({ page }) => {
+    await openApp(page);
+    await uploadPdf(page, 'doc.pdf', [{ label: 'One' }, { label: 'Two' }]);
+    await expectPageCount(page, 2);
+    const box = (await page.getByTestId('tb-delete-page').boundingBox())!;
+    await openExportDialog(page);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByTestId('to-images-dialog')).toHaveCount(0);
+    await expectPageCount(page, 2);
   });
 });
 

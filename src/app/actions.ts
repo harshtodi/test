@@ -60,6 +60,10 @@ export async function readSource(file: File | OpenedFile, options: ImportOptions
     // pdf-lib (and PDF viewers) ignore EXIF: bake the orientation into the pixels
     bytes = await convertImageToJpeg(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
   }
+  if (detectFileKind(bytes, name) === 'png') {
+    // pdf-lib's PNG decoder never returns from a truncated file; the browser's rejects it.
+    (await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }))).close();
+  }
   return importFile(name, bytes, options);
 }
 
@@ -110,7 +114,11 @@ export async function openFilesViaDialog(fallback: () => void): Promise<void> {
  */
 export function saveBlocked(): boolean {
   const state = useEditorStore.getState();
-  if (state.busy === 'saving') return true;
+  if (state.busy === 'saving') {
+    // During a conversion the save may come from the close prompt: say why nothing happens.
+    if (state.convertDialog) state.notify('info', 'Another save is still running. Stop it or wait for it to finish, then save again.');
+    return true;
+  }
   if (state.busy === 'importing') {
     state.notify('info', 'Still importing files — try saving again in a moment.');
     return true;

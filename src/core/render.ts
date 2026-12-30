@@ -22,12 +22,16 @@ function assetUrl(relative: string): string {
   return new URL(relative, document.baseURI).href;
 }
 
-/** Standard 14 fonts and CJK CMaps, copied to public/pdfjs by scripts/copy-pdfjs-assets.mjs. */
-function fontAssets() {
+/**
+ * Standard 14 fonts, CJK CMaps, and the decoders for scanned pages (CCITT fax,
+ * JBIG2, JPEG 2000), copied to public/pdfjs by scripts/copy-pdfjs-assets.mjs.
+ */
+function bundledAssets() {
   return {
     standardFontDataUrl: assetUrl('pdfjs/standard_fonts/'),
     cMapUrl: assetUrl('pdfjs/cmaps/'),
     cMapPacked: true,
+    wasmUrl: assetUrl('pdfjs/wasm/'),
   };
 }
 
@@ -47,7 +51,7 @@ export function loadPdfJsDocument(source: SourceDoc): Promise<PDFDocumentProxy> 
     ensureWorker();
     // pdf.js takes ownership of (and may detach) the buffer: hand it a copy.
     const data = source.bytes.slice();
-    p = pdfjsLib.getDocument({ data, ...fontAssets() }).promise;
+    p = pdfjsLib.getDocument({ data, ...bundledAssets() }).promise;
     p.catch(() => docCache.delete(source.id));
     docCache.set(source.id, p);
   }
@@ -211,7 +215,7 @@ export async function renderPdfPages(
   const { signal } = options;
   const port = new PdfWorker();
   const worker = pdfjsLib.PDFWorker.create({ port });
-  const loading = pdfjsLib.getDocument({ data: bytes, worker, ...fontAssets() });
+  const loading = pdfjsLib.getDocument({ data: bytes, worker, ...bundledAssets() });
   try {
     const doc = await loading.promise;
     const canvas = document.createElement('canvas');

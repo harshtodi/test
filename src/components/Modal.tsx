@@ -32,7 +32,7 @@ export function handleModalKeys(e: ReactKeyboardEvent<HTMLElement>, root: HTMLEl
   const first = els[0]!;
   const last = els[els.length - 1]!;
   const active = document.activeElement;
-  if (e.shiftKey && (active === first || !root.contains(active))) {
+  if (e.shiftKey && (active === first || active === root || !root.contains(active))) {
     e.preventDefault();
     last.focus();
   } else if (!e.shiftKey && (active === last || !root.contains(active))) {
@@ -46,13 +46,15 @@ interface ModalProps {
   testId: string;
   /** Escape, the close button, or a press on the backdrop. */
   onCancel: () => void;
+  /** Work is running: a stray press on the backdrop must not cancel it. */
+  busy?: boolean;
   /** Files dropped while the dialog is open. Without it, drops go to the document as usual. */
   onDropFiles?: (files: File[]) => void;
   footer: ReactNode;
   children: ReactNode;
 }
 
-export function Modal({ title, testId, onCancel, onDropFiles, footer, children }: ModalProps) {
+export function Modal({ title, testId, onCancel, busy = false, onDropFiles, footer, children }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
@@ -82,8 +84,11 @@ export function Modal({ title, testId, onCancel, onDropFiles, footer, children }
   return createPortal(
     <div
       className="modal-backdrop"
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
+      // Not onPointerDown: on a touch screen the tap would go on to click whatever is behind the dialog.
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // keeps the focus in the dialog
+        if (!busy) onCancel();
       }}
       onDragEnter={onDrag}
       onDragOver={onDrag}

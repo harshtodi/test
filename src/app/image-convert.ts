@@ -12,13 +12,15 @@ const NATIVE_TYPES = new Set(['image/png', 'image/jpeg']);
 /**
  * Whether the file must be re-encoded to PNG before import. Decided from the
  * extension and MIME type the file claims; when `bytes` are given the magic
- * bytes win, so a WebP that was renamed to .jpg is still converted.
+ * bytes win, so a WebP or GIF that was renamed to .jpg is still converted.
  */
 export function needsConversion(name: string, type?: string, bytes?: Uint8Array): boolean {
   if (bytes && detectFileKind(bytes, name) === 'webp') return true;
   const lower = name.toLowerCase();
-  if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return false;
-  if (type && NATIVE_TYPES.has(type)) return false;
+  if (/\.(png|jpe?g)$/.test(lower) || (type && NATIVE_TYPES.has(type))) {
+    // Claims to be PNG or JPEG: believe it unless its bytes are none of the known kinds.
+    return bytes !== undefined && bytes.length > 0 && detectFileKind(bytes, '') === 'unknown';
+  }
   return lower.endsWith('.webp') || lower.endsWith('.gif') || lower.endsWith('.bmp') || lower.endsWith('.avif') ||
     (type?.startsWith('image/') ?? false);
 }

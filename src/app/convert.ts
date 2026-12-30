@@ -21,6 +21,12 @@ import { clampPixelRatio } from '@/components/Editor/tools/canvas-limits';
  */
 const EXPORT_LIMITS = { maxSide: 16_384, maxArea: 100_000_000 };
 
+/** Files dropped during a conversion may be importing by now: leave that state to the import. */
+function releaseBusy(): void {
+  const state = useEditorStore.getState();
+  if (state.busy === 'saving') state.setBusy(null);
+}
+
 export type Progress = (done: number, total: number) => void;
 
 export interface ImageExportOptions {
@@ -105,7 +111,7 @@ export async function savePagesAsImages(options: ImageExportOptions, onProgress:
     return false;
   } finally {
     await batch?.discard().catch(() => undefined);
-    useEditorStore.getState().setBusy(null);
+    releaseBusy();
   }
 }
 
@@ -137,7 +143,10 @@ export async function saveImagesAsPdf(files: File[], imagePageSize: ImagePageSiz
         throw new Error(`${file.name}: ${(err as Error).message}`);
       }
       sources[source.id] = source;
-      pages.push({ id: newId('page'), sourceId: source.id, sourceIndex: 0, rotation: 0, annotations: [] });
+      // An image is one page; a PDF that was renamed to .png keeps all of its pages.
+      for (let p = 0; p < source.pageCount; p++) {
+        pages.push({ id: newId('page'), sourceId: source.id, sourceIndex: p, rotation: 0, annotations: [] });
+      }
     }
     onProgress(files.length, files.length);
     const title = files[0]!.name.replace(/\.[^.]+$/, '') || 'images';
@@ -151,6 +160,6 @@ export async function saveImagesAsPdf(files: File[], imagePageSize: ImagePageSiz
     state.notify('error', `Could not create the PDF: ${(err as Error).message}`);
     return false;
   } finally {
-    useEditorStore.getState().setBusy(null);
+    releaseBusy();
   }
 }

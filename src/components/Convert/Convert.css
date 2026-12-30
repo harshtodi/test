@@ -37,7 +37,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 300px;
+  max-height: min(300px, 100vh - 380px); /* keeps the footer clear of notices in small windows */
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);

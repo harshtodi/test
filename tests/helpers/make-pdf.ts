@@ -1,4 +1,4 @@
-import { PDFDocument, PDFHexString, PDFName, StandardFonts, degrees, rgb } from 'pdf-lib';
+import { PDFDocument, PDFHexString, PDFName, StandardFonts, concatTransformationMatrix, degrees, drawObject, popGraphicsState, pushGraphicsState, rgb } from 'pdf-lib';
 
 export interface FixturePage {
   /** Text drawn near the top-left so tests can identify the page. */
@@ -233,3 +233,29 @@ export function jpegWithExif(
 
 /** 12 bytes of RIFF/WEBP header — enough to be detected as WebP. */
 export const FAKE_WEBP = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+
+/**
+ * A page that is one solid black fax-encoded (CCITT G4) image, like the pages
+ * of an office scanner. pdf.js needs its separate decoder files for these and
+ * otherwise leaves the page blank without an error.
+ */
+export async function makeFaxScanPdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([612, 792]);
+  // Eight rows "same as the line above" (one bit each; the line above the
+  // first is white), then the end-of-block code. BlackIs1 turns white into 0,
+  // which DeviceGray shows as black.
+  const image = doc.context.stream(Uint8Array.from([0xff, 0x00, 0x10, 0x01]), {
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: 64,
+    Height: 8,
+    ColorSpace: 'DeviceGray',
+    BitsPerComponent: 1,
+    Filter: 'CCITTFaxDecode',
+    DecodeParms: { K: -1, Columns: 64, Rows: 8, BlackIs1: true },
+  });
+  page.node.setXObject(PDFName.of('Scan'), doc.context.register(image));
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(612, 0, 0, 792, 0, 0), drawObject('Scan'), popGraphicsState());
+  return doc.save();
+}

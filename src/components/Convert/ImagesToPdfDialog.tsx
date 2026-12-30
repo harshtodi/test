@@ -38,7 +38,8 @@ export function ImagesToPdfDialog() {
     if (running) return;
     const rejected = files.filter((f) => !isReadableImage(f));
     if (rejected.length) {
-      useEditorStore.getState().notify('error', `Only PNG, JPEG, WebP, GIF, BMP and AVIF images can be added here, not ${rejected.map((f) => f.name).join(', ')}`);
+      const names = rejected.slice(0, 2).map((f) => f.name).join(', ') + (rejected.length > 2 ? ` and ${rejected.length - 2} more` : '');
+      useEditorStore.getState().notify('error', `Only PNG, JPEG, WebP, GIF, BMP and AVIF images can be added here, not ${names}`);
     }
     // File dialogs return files in no useful order; "scan 2" goes before "scan 10".
     const added = files
@@ -122,7 +123,7 @@ export function ImagesToPdfDialog() {
         <ol className="convert-list" data-testid="to-pdf-list">
           {images.map(({ file, url }, i) => (
             <li key={url} data-testid="to-pdf-item">
-              <img src={url} alt="" loading="lazy" decoding="async" />
+              <img src={url} alt="" draggable={false} loading="lazy" decoding="async" />
               <span className="convert-name" title={file.name}>
                 {file.name}
               </span>

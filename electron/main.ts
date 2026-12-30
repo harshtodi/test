@@ -18,7 +18,7 @@ import type { Event as ElectronEvent } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { collectFilePaths } from './files';
-import { clearDirty, isWindowDirty, registerIpc } from './ipc';
+import { clearDirty, discardImageFolder, isWindowDirty, registerIpc } from './ipc';
 import { installApplicationMenu } from './menu';
 import { FileOpener } from './opener';
 import { APP_INDEX_URL, APP_ORIGIN, registerAppProtocol, registerAppSchemeAsPrivileged } from './protocol';
@@ -180,7 +180,9 @@ export function createMainWindow(): BrowserWindow {
   });
 
   win.on('close', (event) => onWindowClose(win, event));
+  const contentsId = win.webContents.id; // not readable any more once closed
   win.on('closed', () => {
+    discardImageFolder(contentsId);
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -248,7 +250,8 @@ function sendCommandTo(win: BrowserWindow, command: MenuCommand): void {
 function sendCommand(command: MenuCommand): void {
   const target = BrowserWindow.getFocusedWindow() ?? mainWindow ?? BrowserWindow.getAllWindows()[0];
   if (target) sendCommandTo(target, command);
-  else if (command === 'open' && app.isReady()) createMainWindow();
+  // macOS keeps the menu without a window; the new one's start screen offers all three.
+  else if (['open', 'export-images', 'images-to-pdf'].includes(command) && app.isReady()) createMainWindow();
 }
 
 function showAbout(): void {

@@ -150,7 +150,11 @@ test('openFiles and saveFile round-trip bytes through IPC', async () => {
     // The bytes went through a temporary sibling that was renamed over the target.
     expect(await readdir(path.dirname(target))).toEqual(['saved.pdf']);
 
-    // Saving over an existing file replaces it (the dialog allows overwriting).
+    // Saving over an existing file replaces it: the dialog asked about this exact name.
+    // (A name that only matches once we add the extension is covered in convert.spec.ts.)
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: file })) as typeof dialog.showSaveDialog;
+    }, `${target}.pdf`);
     const replaced = await page.evaluate(() => window.pdfEditor!.saveFile(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x0a, 0x01]), 'result.pdf'));
     expect(replaced).toEqual({ saved: true, location: `${target}.pdf` });
     expect(Array.from(await readFile(`${target}.pdf`))).toEqual([0x25, 0x50, 0x44, 0x46, 0x0a, 0x01]);

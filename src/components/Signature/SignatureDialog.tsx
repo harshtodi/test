@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/store';
 import { CloseIcon, handleModalKeys } from '@/components/Modal';
@@ -137,7 +137,7 @@ function SignatureDialogBody() {
     dialogRef.current?.querySelector<HTMLElement>(`[data-testid="sig-tab-${t.id}"]`)?.focus();
   };
 
-  const onBackdropPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const onBackdropMouseDown = (e: ReactMouseEvent<HTMLDivElement>) => {
     // Only a press that *starts* on the backdrop closes; a stroke that ends
     // outside the pad must not.
     if (e.target === e.currentTarget) cancel();
@@ -146,7 +146,7 @@ function SignatureDialogBody() {
   const canUse = hasInk[tab];
 
   return (
-    <div className="sig-backdrop" data-testid="signature-backdrop" onPointerDown={onBackdropPointerDown}>
+    <div className="sig-backdrop" data-testid="signature-backdrop" onMouseDown={onBackdropMouseDown}>
       <div
         ref={dialogRef}
         className="sig-dialog"

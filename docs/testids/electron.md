@@ -32,7 +32,7 @@ shell headlessly.
 | channel | direction | payload |
 | --- | --- | --- |
 | `dialog:open-files` | invoke | → `OpenedFile[] \| null` (null when cancelled) |
-| `dialog:save-file` | invoke `(bytes: Uint8Array, suggestedName)`; the name's extension (`.pdf`, `.png`, `.jpg`) picks the file type | → `{ saved, location? }`; rejects for a non-`Uint8Array` or empty payload, and on write errors |
+| `dialog:save-file` | invoke `(bytes: Uint8Array, suggestedName)`; the name's extension (`.pdf`, `.png`, `.jpg`) picks the file type. Asks (`showMessageBox`, Replace/Cancel) when adding a missing extension would hit an existing file | → `{ saved, location? }`; rejects for a non-`Uint8Array` or empty payload, and on write errors |
 | `images:begin` | invoke `(name)` | folder dialog, then creates a new subfolder → its path, or `null` when cancelled |
 | `images:write` | invoke `(name, bytes)` | writes a PNG/JPEG into that folder (base name only); rejects without an open folder |
 | `images:end` | invoke `(keep)` | closes the folder; `false` deletes the files written and the folder if it is then empty |

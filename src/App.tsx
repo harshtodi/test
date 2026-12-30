@@ -38,10 +38,11 @@ export function App() {
           void saveDocument();
           break;
         case 'export-images':
-          s.setConvertDialog('to-images');
+          // The native menu works while a dialog is open; switching would drop its work.
+          if (!s.convertDialog) s.setConvertDialog('to-images');
           break;
         case 'images-to-pdf':
-          s.setConvertDialog('to-pdf');
+          if (!s.convertDialog) s.setConvertDialog('to-pdf');
           break;
         case 'undo':
           // macOS menu accelerators always fire: keep native undo inside text fields

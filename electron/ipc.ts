@@ -106,6 +106,20 @@ async function handleOpenFiles(event: IpcMainInvokeEvent): Promise<OpenedFile[] 
   return files;
 }
 
+async function confirmReplace(win: BrowserWindow | null, file: string): Promise<boolean> {
+  const box = {
+    type: 'warning' as const,
+    title: 'Replace file?',
+    message: `"${path.basename(file)}" already exists. Do you want to replace it?`,
+    buttons: ['Replace', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = win ? await dialog.showMessageBox(win, box) : await dialog.showMessageBox(box);
+  return response === 0;
+}
+
 async function handleSaveFile(event: IpcMainInvokeEvent, bytes: unknown, suggestedName: unknown): Promise<SaveResult> {
   rejectUntrusted(event, IPC.saveFile);
   if (!(bytes instanceof Uint8Array)) throw new TypeError('saveFile expects a Uint8Array');
@@ -122,6 +136,9 @@ async function handleSaveFile(event: IpcMainInvokeEvent, bytes: unknown, suggest
   const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
   if (result.canceled || !result.filePath) return { saved: false };
   const filePath = withExtension(result.filePath, ext);
+  // The dialog asked about the name as typed; with the extension added (GTK
+  // leaves that to us) it may be another file's.
+  if (filePath !== result.filePath && fs.existsSync(filePath) && !(await confirmReplace(win, filePath))) return { saved: false };
   await mkdir(path.dirname(filePath), { recursive: true });
   // Write a sibling and rename it over the target: writeFile truncates first,
   // so a failed write (disk full, drive unplugged) would otherwise destroy the
@@ -136,7 +153,6 @@ async function handleSaveFile(event: IpcMainInvokeEvent, bytes: unknown, suggest
     throw err;
   }
   rememberDirectory(filePath);
-  if (process.platform === 'darwin' && win && ext === '.pdf') win.setRepresentedFilename(filePath);
   return { saved: true, location: filePath };
 }
 
@@ -146,6 +162,22 @@ async function handleSaveFile(event: IpcMainInvokeEvent, bytes: unknown, suggest
  * overwrite or remove anything that was there before.
  */
 const imageFolders = new Map<number, { folder: string; written: string[] }>();
+
+/**
+ * The page exporting into a folder is gone (window closed, reloaded): remove
+ * the half-finished set. Synchronous, because the app may be about to quit.
+ */
+export function discardImageFolder(webContentsId: number): void {
+  const target = imageFolders.get(webContentsId);
+  if (!target) return;
+  imageFolders.delete(webContentsId);
+  try {
+    for (const file of target.written) fs.rmSync(file, { force: true });
+    fs.rmdirSync(target.folder);
+  } catch (err) {
+    console.warn(`[ipc] could not remove ${target.folder}: ${(err as Error).message}`);
+  }
+}
 
 async function handleBeginImageFolder(event: IpcMainInvokeEvent, name: unknown): Promise<string | null> {
   rejectUntrusted(event, IPC.beginImageFolder);
@@ -209,7 +241,7 @@ export function registerIpc(opener: FileOpener, trustedUrl: TrustedUrlPredicate)
   ipcMain.on(IPC.rendererReady, (event) => {
     if (!isTrustedSender(event)) return;
     dirty.delete(event.sender.id);
-    imageFolders.delete(event.sender.id);
+    discardImageFolder(event.sender.id);
     opener.markReady(event.sender);
   });
 }

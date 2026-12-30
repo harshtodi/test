@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PDFDocument } from 'pdf-lib';
-import { makeLabeledPdf } from '../../helpers/make-pdf';
+import { makeFaxScanPdf, makeLabeledPdf } from '../../helpers/make-pdf';
 import { makePng } from '../../helpers/make-png';
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
@@ -46,6 +46,12 @@ const clickMenu = (id: string) => app.evaluate(({ Menu }, item) => Menu.getAppli
 async function openPdf(name: string, pages: number): Promise<void> {
   await page.getByTestId('file-input').setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(await makeLabeledPdf(pages)) });
   await expect(page.getByTestId('page-thumb')).toHaveCount(pages);
+}
+
+/** Wait until an export has got to page `n`; polls often, since fast machines do several pages a second. */
+async function exportReached(page: Page, n: number): Promise<void> {
+  const current = async () => Number(/Page (\d+)/.exec((await page.getByTestId('to-images-progress').allTextContents()).join())?.[1] ?? 0);
+  await expect.poll(current, { intervals: [30], timeout: 20_000 }).toBeGreaterThanOrEqual(n);
 }
 
 const pngSize = (b: Buffer) => [b.readUInt32BE(16), b.readUInt32BE(20)];
@@ -91,7 +97,7 @@ test('stopping an export removes the folder it had started', async () => {
   await page.getByTestId('to-images-dpi').selectOption('300');
   await answerDialogs({ open: target });
   await page.getByTestId('to-images-save').click();
-  await expect(page.getByTestId('to-images-progress')).toContainText(/Page [3-9] of 30/);
+  await exportReached(page, 3);
   expect(await readdir(target)).toEqual(['long-images']);
   await page.getByTestId('to-images-cancel').click();
   await expect(page.getByTestId('to-images-save')).toBeEnabled();
@@ -156,4 +162,82 @@ test('the image IPC stays inside the folder it created', async () => {
   await writeFile(path.join(folder, 'notes.txt'), 'mine');
   expect(await call('discard')).toEqual({ ok: null });
   expect(await readdir(folder)).toEqual(['notes.txt']);
+});
+
+test('a running export survives the File menu, and says why Save does nothing', async () => {
+  const target = path.join(scratch, 'out');
+  await mkdir(target);
+  await openPdf('long.pdf', 20);
+  await clickMenu('export-images');
+  await page.getByTestId('to-images-dpi').selectOption('300');
+  await answerDialogs({ open: target });
+  await page.getByTestId('to-images-save').click();
+  await exportReached(page, 2);
+  await clickMenu('images-to-pdf');
+  await clickMenu('save');
+  await expect(page.getByTestId('notice')).toContainText('Another save is still running');
+  await expect(page.getByTestId('to-pdf-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('to-images-dialog')).toHaveCount(0, { timeout: 40_000 });
+  expect(await readdir(path.join(target, 'long-images'))).toHaveLength(20);
+});
+
+test('closing the window during an export leaves no half-finished folder', async () => {
+  const target = path.join(scratch, 'out');
+  await mkdir(target);
+  await openPdf('long.pdf', 30);
+  await clickMenu('export-images');
+  await page.getByTestId('to-images-dpi').selectOption('300');
+  await answerDialogs({ open: target });
+  await page.getByTestId('to-images-save').click();
+  await exportReached(page, 3);
+  await app.evaluate(({ app: a, dialog, BrowserWindow }) => {
+    a.removeAllListeners('window-all-closed');
+    a.on('window-all-closed', () => undefined); // stay alive, as on macOS
+    dialog.showMessageBoxSync = (() => 1) as typeof dialog.showMessageBoxSync; // Don't save
+    BrowserWindow.getAllWindows()[0]!.close();
+  });
+  await expect.poll(() => readdir(target)).toEqual([]);
+
+  // Without a window the menu item opens one, like Open does.
+  await Promise.all([app.waitForEvent('window'), clickMenu('images-to-pdf')]);
+});
+
+test('asks before replacing a file whose name was completed with the extension', async () => {
+  const existing = path.join(scratch, 'cover.png');
+  await writeFile(existing, 'mine');
+  await openPdf('one.pdf', 1);
+  await clickMenu('export-images');
+  await answerDialogs({ save: path.join(scratch, 'cover') });
+  const answer = (response: number) =>
+    app.evaluate(({ dialog }, r) => {
+      dialog.showMessageBox = (async () => ({ response: r, checkboxChecked: false })) as unknown as typeof dialog.showMessageBox;
+    }, response);
+  await answer(1); // Cancel
+  await page.getByTestId('to-images-save').click();
+  await expect(page.getByTestId('to-images-save')).toBeEnabled();
+  expect(await readFile(existing, 'utf8')).toBe('mine');
+  await answer(0); // Replace
+  await page.getByTestId('to-images-save').click();
+  await expect(page.getByTestId('notice')).toContainText('cover.png');
+  expect(pngSize(await readFile(existing))).toEqual([1275, 1650]);
+});
+
+test('writes every page of a document with a very long name', async () => {
+  const target = path.join(scratch, 'out');
+  await mkdir(target);
+  await openPdf(`${'very long title '.repeat(14)}.pdf`, 3);
+  await clickMenu('export-images');
+  await answerDialogs({ open: target });
+  await page.getByTestId('to-images-save').click();
+  await expect(page.getByTestId('notice')).toContainText('Saved');
+  const [folder] = await readdir(target);
+  expect(await readdir(path.join(target, folder!))).toHaveLength(3);
+});
+
+test('decodes fax-encoded scans over app://', async () => {
+  await page.getByTestId('file-input').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await makeFaxScanPdf()) });
+  const canvas = page.getByTestId('page-canvas');
+  await expect(canvas).toHaveAttribute('data-render-status', 'done');
+  const value = await canvas.evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data[0]);
+  expect(value).toBeLessThan(20);
 });

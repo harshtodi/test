@@ -61,6 +61,7 @@ export function PagesToImagesDialog() {
       title="Export pages as images"
       testId="to-images-dialog"
       onCancel={cancel}
+      busy={running}
       footer={
         <>
           {progress && (

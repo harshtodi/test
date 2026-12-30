@@ -12,7 +12,13 @@ export function Notice() {
   }, [notice, clear]);
   if (notice) {
     return (
-      <div className={`notice notice-${notice.kind}`} role="status" data-testid="notice" onClick={clear}>
+      <div
+        className={`notice notice-${notice.kind}`}
+        role="status"
+        data-testid="notice"
+        onMouseDown={(e) => e.preventDefault()} // dismissing it must not take the focus out of an open dialog
+        onClick={clear}
+      >
         {notice.message}
       </div>
     );
