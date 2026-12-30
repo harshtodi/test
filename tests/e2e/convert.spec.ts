@@ -8,6 +8,7 @@ import {
   dropFiles,
   expectPageCount,
   makePdf,
+  makeBadProfilePdf,
   makeFaxScanPdf,
   downloadBytes,
   imageXObjectSizes,
@@ -15,7 +16,7 @@ import {
   paintedImage,
   withExifOrientation,
 } from './helpers';
-import { makePng } from '../helpers/make-png';
+import { makeAnimatedPng, makePng } from '../helpers/make-png';
 
 const RED: [number, number, number, number] = [255, 0, 0, 255];
 const BLUE: [number, number, number, number] = [0, 0, 255, 255];
@@ -168,6 +169,19 @@ test.describe('PDF to images', () => {
     await openExportDialog(page);
     const image = await inspectImage(page, await downloadBytes(await clickAndDownload(page, 'to-images-save')), 'image/png');
     expect(image.darkPixels).toBeGreaterThan(image.width * image.height * 0.95);
+  });
+
+  test('shows images whose colour profile is broken, without the ICC engine', async ({ page }) => {
+    const engine: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().includes('qcms')) engine.push(r.url());
+    });
+    await openApp(page);
+    await uploadFiles(page, [{ name: 'profile.pdf', bytes: await makeBadProfilePdf() }]);
+    const canvas = page.getByTestId('page-canvas');
+    await expect(canvas).toHaveAttribute('data-render-status', 'done');
+    expect(await canvas.evaluate((c: HTMLCanvasElement) => c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data[0])).toBe(100);
+    expect(engine).toEqual([]);
   });
 
   test('a press outside the dialog does not stop a running export, but closes an idle dialog', async ({ page }) => {
@@ -362,6 +376,31 @@ test.describe('images to PDF: awkward files', () => {
     await page.getByTestId('to-pdf-cancel').click();
     await uploadFiles(page, [{ name: cut.name, bytes: cut.buffer, mimeType: cut.mimeType }]);
     await expect(page.getByTestId('notice')).toContainText('Could not open cut.png');
+  });
+
+  test('uses the first picture of an animated PNG, even when the rest is cut off', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('convert-to-pdf').click();
+    await page.getByTestId('to-pdf-input').setInputFiles([
+      { name: 'cut.png', mimeType: 'image/png', buffer: Buffer.from(makeAnimatedPng(60, 30, true)) },
+      { name: 'whole.png', mimeType: 'image/png', buffer: Buffer.from(makeAnimatedPng(30, 60)) },
+    ]);
+    const bytes = await downloadBytes(await clickAndDownload(page, 'to-pdf-save'));
+    expect(await pageTexts(bytes)).toHaveLength(2);
+  });
+
+  test('keeps the image list usable on a phone held sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openApp(page);
+    await page.getByTestId('convert-to-pdf').click();
+    await page.getByTestId('to-pdf-input').setInputFiles(Array.from({ length: 8 }, (_, i) => png(`p${i}.png`, 20, 20)));
+    const rows = page.getByTestId('to-pdf-item');
+    await expect(rows).toHaveCount(8);
+    const list = (await rows.first().locator('xpath=..').boundingBox())!;
+    const row = (await rows.first().boundingBox())!;
+    expect(list.height).toBeGreaterThan(row.height * 1.5);
+    const save = (await page.getByTestId('to-pdf-save').boundingBox())!;
+    expect(save.y + save.height).toBeLessThanOrEqual(390);
   });
 
   test('goes by content when the extension is wrong: a GIF named .png, a PDF named .jpg', async ({ page }) => {

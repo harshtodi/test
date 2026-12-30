@@ -211,13 +211,18 @@ async function handleWriteImage(event: IpcMainInvokeEvent, name: unknown, bytes:
 
 async function handleEndImageFolder(event: IpcMainInvokeEvent, keep: unknown): Promise<void> {
   rejectUntrusted(event, IPC.endImageFolder);
-  const target = imageFolders.get(event.sender.id);
+  const id = event.sender.id; // not readable any more if the window closes meanwhile
+  const target = imageFolders.get(id);
   if (!target) return;
-  imageFolders.delete(event.sender.id);
-  if (keep === true) return;
-  for (const file of target.written) await rm(file, { force: true });
-  // Not recursive: if anything else was put in the folder meanwhile, it stays.
-  await rmdir(target.folder).catch(() => undefined);
+  try {
+    if (keep === true) return;
+    for (const file of target.written) await rm(file, { force: true });
+    // Not recursive: if anything else was put in the folder meanwhile, it stays.
+    await rmdir(target.folder).catch(() => undefined);
+  } finally {
+    // Only now: if the window closes during the cleanup, discardImageFolder finishes it.
+    if (imageFolders.get(id) === target) imageFolders.delete(id);
+  }
 }
 
 /**

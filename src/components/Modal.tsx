@@ -90,6 +90,7 @@ export function Modal({ title, testId, onCancel, busy = false, onDropFiles, foot
         e.preventDefault(); // keeps the focus in the dialog
         if (!busy) onCancel();
       }}
+      onClick={() => undefined} // iOS sends mouse events for a tap only to elements that listen for clicks
       onDragEnter={onDrag}
       onDragOver={onDrag}
       onDragLeave={onDrag}

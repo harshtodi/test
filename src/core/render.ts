@@ -32,6 +32,9 @@ function bundledAssets() {
     cMapUrl: assetUrl('pdfjs/cmaps/'),
     cMapPacked: true,
     wasmUrl: assetUrl('pdfjs/wasm/'),
+    // With wasmUrl set, the default would turn on pdf.js's ICC colour engine in
+    // the web build only; it drops images whose colour profile is mismatched.
+    useWorkerFetch: false,
   };
 }
 

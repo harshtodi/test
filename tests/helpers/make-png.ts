@@ -35,6 +35,33 @@ export function makePng(width: number, height: number, rgba: [number, number, nu
   ]);
 }
 
+/**
+ * A two-frame animated PNG. `cut` leaves off the end of the second frame, as an
+ * interrupted download does; browsers still show the first one.
+ */
+export function makeAnimatedPng(width: number, height: number, cut = false): Uint8Array {
+  const still = makePng(width, height);
+  const idatAt = 8 + 12 + 13;
+  const idatLength = new DataView(still.buffer).getUint32(idatAt);
+  const words = (...values: number[]) => {
+    const out = new Uint8Array(values.length * 4);
+    values.forEach((v, i) => new DataView(out.buffer).setUint32(i * 4, v));
+    return out;
+  };
+  // sequence number, size, offset, delay 1/10 s, no dispose or blend operation
+  const frame = (sequence: number) => concat([words(sequence, width, height, 0, 0), Uint8Array.from([0, 1, 0, 10, 0, 0])]);
+  const whole = concat([
+    still.subarray(0, idatAt),
+    chunk('acTL', words(2, 0)),
+    chunk('fcTL', frame(0)),
+    still.subarray(idatAt, idatAt + 12 + idatLength),
+    chunk('fcTL', frame(1)),
+    chunk('fdAT', concat([words(2), still.subarray(idatAt + 8, idatAt + 8 + idatLength)])),
+    chunk('IEND', new Uint8Array(0)),
+  ]);
+  return cut ? whole.subarray(0, whole.length - 12 - 4 - Math.floor(idatLength / 2)) : whole;
+}
+
 function chunk(type: string, data: Uint8Array): Uint8Array {
   const typeBytes = Uint8Array.from(type, (c) => c.charCodeAt(0));
   const len = new Uint8Array(4);

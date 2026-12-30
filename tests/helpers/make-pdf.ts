@@ -259,3 +259,21 @@ export async function makeFaxScanPdf(): Promise<Uint8Array> {
   page.pushOperators(pushGraphicsState(), concatTransformationMatrix(612, 0, 0, 792, 0, 0), drawObject('Scan'), popGraphicsState());
   return doc.save();
 }
+
+/** A mid-gray image whose colour space names an ICC profile that is not one (a real-world defect). */
+export async function makeBadProfilePdf(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([612, 792]);
+  const profile = doc.context.register(doc.context.stream(new Uint8Array(128), { N: 1, Alternate: 'DeviceGray' }));
+  const image = doc.context.stream(new Uint8Array(64).fill(100), {
+    Type: 'XObject',
+    Subtype: 'Image',
+    Width: 8,
+    Height: 8,
+    ColorSpace: ['ICCBased', profile],
+    BitsPerComponent: 8,
+  });
+  page.node.setXObject(PDFName.of('Scan'), doc.context.register(image));
+  page.pushOperators(pushGraphicsState(), concatTransformationMatrix(612, 0, 0, 792, 0, 0), drawObject('Scan'), popGraphicsState());
+  return doc.save();
+}

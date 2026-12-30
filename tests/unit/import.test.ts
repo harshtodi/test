@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankPageSource, exifRotation, importFile, jpegExifOrientation } from '@/core/import';
 import { getPageGeometry } from '@/core/geometry';
-import { detectFileKind, parseDataUrl } from '@/core/pdf-utils';
+import { detectFileKind, isWholeStillPng, parseDataUrl } from '@/core/pdf-utils';
 import {
   FAKE_WEBP,
   TINY_JPEG,
@@ -14,7 +14,7 @@ import {
   makeUntypedPageTreePdf,
   toDataUrl,
 } from '../helpers/make-pdf';
-import { makePng } from '../helpers/make-png';
+import { makeAnimatedPng, makePng } from '../helpers/make-png';
 import { countImageXObjects, loadWithPdfLib, pageContent } from '../helpers/pdf-inspect';
 import { getPageTexts, getPageView, withPdfJs } from '../helpers/pdfjs';
 
@@ -314,5 +314,22 @@ describe('pdf-utils', () => {
     expect(parsed.mime).toBe('image/png');
     expect(parsed.bytes).toEqual(TINY_PNG);
     expect(() => parseDataUrl('not a data url')).toThrow(/invalid data URL/);
+  });
+});
+
+describe('isWholeStillPng', () => {
+  it('accepts a complete PNG, also with something after its end', () => {
+    const png = makePng(20, 10);
+    expect(isWholeStillPng(png)).toBe(true);
+    expect(isWholeStillPng(Uint8Array.from([...png, 1, 2, 3]))).toBe(true);
+    expect(isWholeStillPng(TINY_PNG)).toBe(true);
+  });
+
+  it('refuses a PNG cut anywhere, an animation and other files', () => {
+    const png = makePng(20, 10);
+    for (let length = 0; length < png.length; length++) expect(isWholeStillPng(png.subarray(0, length))).toBe(false);
+    expect(isWholeStillPng(makeAnimatedPng(20, 10))).toBe(false);
+    expect(isWholeStillPng(makeAnimatedPng(20, 10, true))).toBe(false);
+    expect(isWholeStillPng(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe(false);
   });
 });

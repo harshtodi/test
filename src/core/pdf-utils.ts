@@ -76,6 +76,23 @@ export function detectFileKind(bytes: Uint8Array, name: string): FileKind {
   }
 }
 
+/**
+ * Whether a PNG is one still image that is all there: its chunks lead to an
+ * IEND inside the file, and none makes it an animation (acTL). pdf-lib's
+ * decoder is only safe with these; it never returns from others that were cut.
+ */
+export function isWholeStillPng(bytes: Uint8Array): boolean {
+  if (!startsWith(bytes, PNG_SIGNATURE)) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Each chunk: length (4), type (4), data (length), checksum (4).
+  for (let at = 8; at + 12 <= bytes.length; at += 12 + view.getUint32(at)) {
+    const type = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+    if (type === 'IEND') return true;
+    if (type === 'acTL') return false;
+  }
+  return false;
+}
+
 function isFiniteBox(b: { x: number; y: number; width: number; height: number }): boolean {
   return [b.x, b.y, b.width, b.height].every((n) => Number.isFinite(n));
 }

@@ -202,6 +202,37 @@ test('closing the window during an export leaves no half-finished folder', async
   await Promise.all([app.waitForEvent('window'), clickMenu('images-to-pdf')]);
 });
 
+test('closing the window while a stopped export is still being removed leaves nothing behind', async () => {
+  const target = path.join(scratch, 'out');
+  await mkdir(target);
+  await openPdf('long.pdf', 30);
+  await clickMenu('export-images');
+  await answerDialogs({ open: target });
+  // A slow disk: every removal takes a while.
+  await app.evaluate(() => {
+    const fsp = process.getBuiltinModule('node:fs/promises');
+    const { rm: remove } = fsp;
+    fsp.rm = async (...args: Parameters<typeof remove>) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return remove(...args);
+    };
+  });
+  await page.getByTestId('to-images-save').click();
+  await exportReached(page, 12);
+  await page.getByTestId('to-images-cancel').click();
+  const folder = path.join(target, 'long-images');
+  const before = (await readdir(folder)).length;
+  await expect.poll(async () => (await readdir(folder)).length, { intervals: [30] }).toBeLessThan(before);
+  expect((await readdir(folder)).length).toBeGreaterThan(2); // still at it
+  await app.evaluate(({ app: a, dialog, BrowserWindow }) => {
+    dialog.showMessageBoxSync = (() => 1) as typeof dialog.showMessageBoxSync; // Don't save
+    a.on('will-quit', () => a.exit(0)); // as when the process ends with removals pending
+    BrowserWindow.getAllWindows()[0]!.close();
+  }).catch(() => undefined);
+  await app.close().catch(() => undefined);
+  expect(await readdir(target)).toEqual([]);
+});
+
 test('asks before replacing a file whose name was completed with the extension', async () => {
   const existing = path.join(scratch, 'cover.png');
   await writeFile(existing, 'mine');

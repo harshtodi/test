@@ -146,7 +146,12 @@ function SignatureDialogBody() {
   const canUse = hasInk[tab];
 
   return (
-    <div className="sig-backdrop" data-testid="signature-backdrop" onMouseDown={onBackdropMouseDown}>
+    <div
+      className="sig-backdrop"
+      data-testid="signature-backdrop"
+      onMouseDown={onBackdropMouseDown}
+      onClick={() => undefined} // iOS sends mouse events for a tap only to elements that listen for clicks
+    >
       <div
         ref={dialogRef}
         className="sig-dialog"

@@ -4,7 +4,7 @@ import type * as PdfJs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { SAVE_MODE_KEY } from '../../src/platform';
 import { makePdf, type FixturePage } from '../helpers/make-pdf';
 
-export { makePdf, makeLabeledPdf, makeEncryptedPdf, makeFaxScanPdf, TINY_PNG, TINY_JPEG } from '../helpers/make-pdf';
+export { makePdf, makeLabeledPdf, makeBadProfilePdf, makeEncryptedPdf, makeFaxScanPdf, TINY_PNG, TINY_JPEG } from '../helpers/make-pdf';
 export type { FixturePage };
 
 /**

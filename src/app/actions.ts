@@ -6,7 +6,7 @@ import { importFile } from '@/core/import';
 import type { ImportOptions } from '@/core/import';
 import type { SourceDoc } from '@/core/types';
 import { exportPdf } from '@/core/export';
-import { detectFileKind } from '@/core/pdf-utils';
+import { detectFileKind, isWholeStillPng } from '@/core/pdf-utils';
 import { convertImageToJpeg, convertImageToPng, jpegExifOrientation, needsConversion, pngName } from '@/app/image-convert';
 
 /**
@@ -61,8 +61,11 @@ export async function readSource(file: File | OpenedFile, options: ImportOptions
     bytes = await convertImageToJpeg(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
   }
   if (detectFileKind(bytes, name) === 'png') {
-    // pdf-lib's PNG decoder never returns from a truncated file; the browser's rejects it.
-    (await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }))).close();
+    // pdf-lib's PNG decoder never returns from a truncated file. The browser's
+    // rejects it, unless all of the (first) picture is there: then re-encode that.
+    const blob = new Blob([bytes as BlobPart], { type: 'image/png' });
+    if (isWholeStillPng(bytes)) (await createImageBitmap(blob)).close();
+    else bytes = await convertImageToPng(blob);
   }
   return importFile(name, bytes, options);
 }
