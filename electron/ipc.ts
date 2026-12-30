@@ -5,9 +5,18 @@
 import { BrowserWindow, app, dialog, ipcMain } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron';
 import fs from 'node:fs';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { OPEN_DIALOG_FILTERS, SAVE_DIALOG_FILTERS, readOpenedFiles, sanitizeFileName } from './files';
+import {
+  OPEN_DIALOG_FILTERS,
+  createNewFolder,
+  readOpenedFiles,
+  sanitizeFileName,
+  sanitizeFolderName,
+  saveExtension,
+  saveFilter,
+  withExtension,
+} from './files';
 import type { FileOpener } from './opener';
 import { readPrefs, writePrefs } from './prefs';
 import { IPC } from './types';
@@ -102,16 +111,17 @@ async function handleSaveFile(event: IpcMainInvokeEvent, bytes: unknown, suggest
   if (!(bytes instanceof Uint8Array)) throw new TypeError('saveFile expects a Uint8Array');
   if (bytes.byteLength === 0) throw new TypeError('saveFile refuses to write an empty file');
   const win = windowOf(event);
+  const fileName = sanitizeFileName(suggestedName);
+  const ext = saveExtension(fileName);
   const options = {
-    title: 'Save PDF',
-    defaultPath: path.join(defaultDirectory(), sanitizeFileName(suggestedName)),
-    filters: [...SAVE_DIALOG_FILTERS],
+    title: ext === '.pdf' ? 'Save PDF' : 'Save image',
+    defaultPath: path.join(defaultDirectory(), fileName),
+    filters: [saveFilter(ext)],
     properties: ['createDirectory', 'showOverwriteConfirmation'] as Array<'createDirectory' | 'showOverwriteConfirmation'>,
   };
   const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
   if (result.canceled || !result.filePath) return { saved: false };
-  let filePath = result.filePath;
-  if (!/\.pdf$/i.test(filePath)) filePath += '.pdf';
+  const filePath = withExtension(result.filePath, ext);
   await mkdir(path.dirname(filePath), { recursive: true });
   // Write a sibling and rename it over the target: writeFile truncates first,
   // so a failed write (disk full, drive unplugged) would otherwise destroy the
@@ -126,8 +136,56 @@ async function handleSaveFile(event: IpcMainInvokeEvent, bytes: unknown, suggest
     throw err;
   }
   rememberDirectory(filePath);
-  if (process.platform === 'darwin' && win) win.setRepresentedFilename(filePath);
+  if (process.platform === 'darwin' && win && ext === '.pdf') win.setRepresentedFilename(filePath);
   return { saved: true, location: filePath };
+}
+
+/**
+ * Image export into a folder, one per window. The renderer only ever names
+ * files inside a folder that the user picked and we created, so it cannot
+ * overwrite or remove anything that was there before.
+ */
+const imageFolders = new Map<number, { folder: string; written: string[] }>();
+
+async function handleBeginImageFolder(event: IpcMainInvokeEvent, name: unknown): Promise<string | null> {
+  rejectUntrusted(event, IPC.beginImageFolder);
+  const win = windowOf(event);
+  const options = {
+    title: 'Choose where to save the images',
+    buttonLabel: 'Save here',
+    defaultPath: defaultDirectory(),
+    properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'>,
+  };
+  const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+  const parent = result.filePaths[0];
+  if (result.canceled || !parent) return null;
+  const folder = await createNewFolder(parent, sanitizeFolderName(name));
+  imageFolders.set(event.sender.id, { folder, written: [] });
+  rememberDirectory(folder);
+  return folder;
+}
+
+async function handleWriteImage(event: IpcMainInvokeEvent, name: unknown, bytes: unknown): Promise<void> {
+  rejectUntrusted(event, IPC.writeImage);
+  const target = imageFolders.get(event.sender.id);
+  if (!target) throw new Error('No image folder is open');
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) throw new TypeError('writeImage expects image bytes');
+  const fileName = sanitizeFileName(name);
+  if (saveExtension(fileName) === '.pdf') throw new TypeError('writeImage only writes PNG and JPEG files');
+  const file = path.join(target.folder, fileName);
+  target.written.push(file);
+  await writeFile(file, bytes);
+}
+
+async function handleEndImageFolder(event: IpcMainInvokeEvent, keep: unknown): Promise<void> {
+  rejectUntrusted(event, IPC.endImageFolder);
+  const target = imageFolders.get(event.sender.id);
+  if (!target) return;
+  imageFolders.delete(event.sender.id);
+  if (keep === true) return;
+  for (const file of target.written) await rm(file, { force: true });
+  // Not recursive: if anything else was put in the folder meanwhile, it stays.
+  await rmdir(target.folder).catch(() => undefined);
 }
 
 /**
@@ -138,6 +196,9 @@ export function registerIpc(opener: FileOpener, trustedUrl: TrustedUrlPredicate)
   isTrustedUrl = trustedUrl;
   ipcMain.handle(IPC.openFiles, handleOpenFiles);
   ipcMain.handle(IPC.saveFile, handleSaveFile);
+  ipcMain.handle(IPC.beginImageFolder, handleBeginImageFolder);
+  ipcMain.handle(IPC.writeImage, handleWriteImage);
+  ipcMain.handle(IPC.endImageFolder, handleEndImageFolder);
   ipcMain.on(IPC.setDirty, (event, value: unknown) => {
     if (!isTrustedSender(event)) return;
     if (value === true) dirty.add(event.sender.id);
@@ -148,6 +209,7 @@ export function registerIpc(opener: FileOpener, trustedUrl: TrustedUrlPredicate)
   ipcMain.on(IPC.rendererReady, (event) => {
     if (!isTrustedSender(event)) return;
     dirty.delete(event.sender.id);
+    imageFolders.delete(event.sender.id);
     opener.markReady(event.sender);
   });
 }

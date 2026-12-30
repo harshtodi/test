@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/store';
+import { CloseIcon, handleModalKeys } from '@/components/Modal';
 import { DrawPad } from './DrawPad';
 import { TypePad } from './TypePad';
 import { UploadPad } from './UploadPad';
@@ -21,16 +22,6 @@ const TABS: { id: Tab; label: string }[] = [
 
 /** Padding around the ink in the exported PNG (CSS pixels). */
 const TRIM_PADDING = 8;
-
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function CloseIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-      <path d="M18 6 6 18M6 6l12 12" />
-    </svg>
-  );
-}
 
 /**
  * Modal for creating or picking a signature. Open state lives in the store
@@ -131,35 +122,7 @@ function SignatureDialogBody() {
   const onTypeInk = useCallback((v: boolean) => onInk('type', v), [onInk]);
   const onUploadInk = useCallback((v: boolean) => onInk('upload', v), [onInk]);
 
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    // The dialog is modal: nothing typed here should reach the global shortcuts.
-    e.stopPropagation();
-    // Those shortcuts are also what normally cancels the browser's own
-    // Ctrl+S / Ctrl+O ("Save page as…", file picker); do that part here so the
-    // native dialogs do not open over the modal in the web build.
-    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'o')) e.preventDefault();
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      cancel();
-      return;
-    }
-    if (e.key === 'Tab') {
-      const root = dialogRef.current;
-      if (!root) return;
-      const els = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement);
-      if (els.length === 0) return;
-      const first = els[0]!;
-      const last = els[els.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || !root.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (active === last || !root.contains(active))) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => handleModalKeys(e, dialogRef.current, cancel);
 
   const onTabKey = (e: ReactKeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = -1;

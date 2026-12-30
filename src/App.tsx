@@ -7,6 +7,7 @@ import { DropOverlay, useFileDrop } from '@/components/DropZone';
 import { Toolbar } from '@/components/Toolbar/Toolbar';
 import { PageGrid } from '@/components/PageGrid/PageGrid';
 import { PageEditor } from '@/components/Editor/PageEditor';
+import { ConvertDialogs } from '@/components/Convert/ConvertDialogs';
 import { EmptyState } from '@/components/EmptyState';
 import { Notice } from '@/components/Notice';
 
@@ -35,6 +36,12 @@ export function App() {
           break;
         case 'save':
           void saveDocument();
+          break;
+        case 'export-images':
+          s.setConvertDialog('to-images');
+          break;
+        case 'images-to-pdf':
+          s.setConvertDialog('to-pdf');
           break;
         case 'undo':
           // macOS menu accelerators always fire: keep native undo inside text fields
@@ -114,6 +121,7 @@ export function App() {
       ) : (
         <EmptyState onOpen={requestOpen} />
       )}
+      <ConvertDialogs />
       <DropOverlay visible={dragging} />
       <Notice />
     </div>

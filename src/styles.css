@@ -160,6 +160,18 @@ textarea {
   color: var(--text-muted);
   margin: 0 0 16px;
 }
+.empty-convert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+  color: var(--text-muted);
+}
+.empty-convert .btn {
+  color: var(--text);
+}
 .empty-card .hint {
   font-size: 12px;
   margin: 16px 0 0;
@@ -195,7 +207,7 @@ textarea {
   padding: 10px 16px;
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  z-index: 1100;
+  z-index: 1300; /* above the dialogs, which report their problems here too */
   cursor: pointer;
   max-width: 80vw;
 }

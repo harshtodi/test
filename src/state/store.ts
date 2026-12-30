@@ -28,6 +28,8 @@ import { rotateAnnotation } from '@/core/annotation-transform';
 export type ViewMode = 'editor' | 'grid';
 /** A long-running document operation that must not be re-entered. */
 export type BusyState = 'saving' | 'importing' | null;
+/** Which converter dialog is open: PDF → images, or images → PDF. */
+export type ConvertDialog = 'to-images' | 'to-pdf' | null;
 
 const HISTORY_LIMIT = 200;
 
@@ -59,6 +61,7 @@ export interface EditorState {
   notice: { id: string; kind: 'info' | 'error'; message: string } | null;
   /** Whether the signature picker dialog is open. */
   signatureDialogOpen: boolean;
+  convertDialog: ConvertDialog;
   /** Set while a save or an import is running (guards re-entry, drives progress UI). */
   busy: BusyState;
 
@@ -105,6 +108,7 @@ export interface EditorState {
   notify: (kind: 'info' | 'error', message: string) => void;
   clearNotice: () => void;
   setSignatureDialogOpen: (open: boolean) => void;
+  setConvertDialog: (dialog: ConvertDialog) => void;
   setBusy: (busy: BusyState) => void;
 }
 
@@ -151,6 +155,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   future: [],
   notice: null,
   signatureDialogOpen: false,
+  convertDialog: null,
   busy: null,
 
   addSource: (source, insertAt) => {
@@ -284,6 +289,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       zoom: 1,
       viewMode: 'editor',
       signatureDialogOpen: false,
+      convertDialog: null,
     }),
 
   setOutputName: (name) => set({ outputName: name }),
@@ -393,6 +399,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   notify: (kind, message) => set({ notice: { id: newId('n'), kind, message } }),
   clearNotice: () => set({ notice: null }),
   setSignatureDialogOpen: (open) => set({ signatureDialogOpen: open }),
+  setConvertDialog: (dialog) => set({ convertDialog: dialog }),
   setBusy: (busy) => set({ busy }),
 }));
 

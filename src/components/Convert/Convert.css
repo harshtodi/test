@@ -1,0 +1,69 @@
+.convert-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.convert-row {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.convert-label {
+  font-weight: 500;
+}
+.convert-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.convert-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.convert-row select {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.convert-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.convert-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+.convert-list li + li {
+  border-top: 1px solid var(--border);
+}
+.convert-list img {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  background: var(--panel-2);
+  border-radius: 4px;
+}
+.convert-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

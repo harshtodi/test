@@ -193,6 +193,18 @@ export function Toolbar({ onOpen }: { onOpen: () => void }) {
                 onSelect: () => void saveSelectedPages(),
               },
               {
+                id: 'export-images',
+                label: 'Export pages as images…',
+                testId: 'tb-export-images',
+                onSelect: () => useEditorStore.getState().setConvertDialog('to-images'),
+              },
+              {
+                id: 'images-to-pdf',
+                label: 'Images to PDF…',
+                testId: 'tb-images-to-pdf',
+                onSelect: () => useEditorStore.getState().setConvertDialog('to-pdf'),
+              },
+              {
                 id: 'close',
                 label: 'Close document',
                 testId: 'tb-close-doc',

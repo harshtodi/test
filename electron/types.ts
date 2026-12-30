@@ -7,11 +7,22 @@
  * imported; keep both files in sync.
  */
 
-export type MenuCommand = 'open' | 'save' | 'undo' | 'redo' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+export type MenuCommand =
+  | 'open'
+  | 'save'
+  | 'export-images'
+  | 'images-to-pdf'
+  | 'undo'
+  | 'redo'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'zoom-reset';
 
 export const MENU_COMMANDS: readonly MenuCommand[] = [
   'open',
   'save',
+  'export-images',
+  'images-to-pdf',
   'undo',
   'redo',
   'zoom-in',
@@ -43,6 +54,12 @@ export const IPC = {
   openFiles: 'dialog:open-files',
   /** invoke(bytes, suggestedName) → `SaveResult` */
   saveFile: 'dialog:save-file',
+  /** invoke(name) → path of the new folder, or null when cancelled */
+  beginImageFolder: 'images:begin',
+  /** invoke(name, bytes) */
+  writeImage: 'images:write',
+  /** invoke(keep: boolean) */
+  endImageFolder: 'images:end',
   /** send(dirty: boolean) */
   setDirty: 'app:set-dirty',
   /** send() once the preload has installed the bridge */

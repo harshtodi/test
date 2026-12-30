@@ -3,6 +3,8 @@ import { prepareTextForExport } from '@/app/text-raster';
 import { getPlatform } from '@/platform';
 import type { OpenedFile } from '@/platform';
 import { importFile } from '@/core/import';
+import type { ImportOptions } from '@/core/import';
+import type { SourceDoc } from '@/core/types';
 import { exportPdf } from '@/core/export';
 import { detectFileKind } from '@/core/pdf-utils';
 import { convertImageToJpeg, convertImageToPng, jpegExifOrientation, needsConversion, pngName } from '@/app/image-convert';
@@ -29,42 +31,52 @@ function isOpenedFile(f: File | OpenedFile): f is OpenedFile {
 // dropped, even when a large PDF is still parsing as the next drop arrives.
 let importQueue: Promise<void> = Promise.resolve();
 
+export interface OpenOptions extends ImportOptions {
+  /** Page index to insert at; appended when omitted. */
+  insertAt?: number;
+}
+
 /** Import files (from drop, <input type=file>, or host) and append their pages. */
-export function openFiles(files: Iterable<File | OpenedFile>, insertAt?: number): Promise<void> {
+export function openFiles(files: Iterable<File | OpenedFile>, options: OpenOptions = {}): Promise<void> {
   const list = Array.from(files);
-  const run = importQueue.then(() => importFiles(list, insertAt));
+  const run = importQueue.then(() => importFiles(list, options));
   importQueue = run.catch(() => undefined);
   return run;
 }
 
-async function importFiles(files: (File | OpenedFile)[], insertAt?: number): Promise<void> {
+/**
+ * Read one file as a source document. Images the PDF engine cannot embed as
+ * they are (WebP, GIF, rotated phone photos ...) are re-encoded first.
+ */
+export async function readSource(file: File | OpenedFile, options: ImportOptions = {}): Promise<SourceDoc> {
+  let name = file.name;
+  const type = isOpenedFile(file) ? undefined : file.type;
+  if (!isAcceptedFile(name, type)) throw new Error('unsupported file type');
+  let bytes = isOpenedFile(file) ? file.bytes : new Uint8Array(await file.arrayBuffer());
+  if (needsConversion(name, type, bytes)) {
+    bytes = await convertImageToPng(new Blob([bytes as BlobPart], { type: type || undefined }));
+    name = pngName(name);
+  } else if (detectFileKind(bytes, name) === 'jpeg' && jpegExifOrientation(bytes) !== 1) {
+    // pdf-lib (and PDF viewers) ignore EXIF: bake the orientation into the pixels
+    bytes = await convertImageToJpeg(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
+  }
+  return importFile(name, bytes, options);
+}
+
+async function importFiles(files: (File | OpenedFile)[], options: OpenOptions): Promise<void> {
   if (files.length === 0) return;
   const store = useEditorStore.getState();
   store.setBusy('importing');
-  let at = insertAt;
+  let at = options.insertAt;
   const failures: string[] = [];
   try {
     for (const file of files) {
-      let name = file.name;
-      const type = isOpenedFile(file) ? undefined : file.type;
-      if (!isAcceptedFile(name, type)) {
-        failures.push(`${name}: unsupported file type`);
-        continue;
-      }
       try {
-        let bytes = isOpenedFile(file) ? file.bytes : new Uint8Array(await file.arrayBuffer());
-        if (needsConversion(name, type, bytes)) {
-          bytes = await convertImageToPng(new Blob([bytes as BlobPart], { type: type || undefined }));
-          name = pngName(name);
-        } else if (detectFileKind(bytes, name) === 'jpeg' && jpegExifOrientation(bytes) !== 1) {
-          // pdf-lib (and PDF viewers) ignore EXIF: bake the orientation into the pixels
-          bytes = await convertImageToJpeg(new Blob([bytes as BlobPart], { type: 'image/jpeg' }));
-        }
-        const source = await importFile(name, bytes);
+        const source = await readSource(file, options);
         const ids = useEditorStore.getState().addSource(source, at);
         if (at !== undefined) at += ids.length;
       } catch (err) {
-        failures.push(`${name}: ${(err as Error).message}`);
+        failures.push(`${file.name}: ${(err as Error).message}`);
       }
     }
   } finally {
@@ -96,7 +108,7 @@ export async function openFilesViaDialog(fallback: () => void): Promise<void> {
  * is running must not produce a second file, and saving while files are still
  * importing would write a partial document.
  */
-function saveBlocked(): boolean {
+export function saveBlocked(): boolean {
   const state = useEditorStore.getState();
   if (state.busy === 'saving') return true;
   if (state.busy === 'importing') {
@@ -106,7 +118,7 @@ function saveBlocked(): boolean {
   return false;
 }
 
-function saveNotice(location: string, warnings: string[]): ['info' | 'error', string] {
+export function saveNotice(location: string, warnings: string[]): ['info' | 'error', string] {
   if (warnings.length === 0) return ['info', `Saved ${location}`];
   return ['error', `Saved ${location}, with warnings: ${warnings.join(' ')}`];
 }

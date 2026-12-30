@@ -236,6 +236,32 @@ describe('importFile — images', () => {
   });
 });
 
+describe('importFile — image page size', () => {
+  it('uses A4 when asked, in the orientation of the image', async () => {
+    const portrait = await importFile('p.png', makePng(30, 40), { imagePageSize: 'A4' });
+    expect(portrait.pages[0]).toEqual({ width: 595.28, height: 841.89, rotation: 0 });
+    const landscape = await importFile('l.png', makePng(40, 30), { imagePageSize: 'A4' });
+    expect(landscape.pages[0]).toEqual({ width: 841.89, height: 595.28, rotation: 0 });
+  });
+
+  it("'image' gives the page the image's shape, with the long side of a Letter page", async () => {
+    const wide = await importFile('w.png', makePng(400, 100), { imagePageSize: 'image' });
+    expect(wide.pages[0]).toEqual({ width: 792, height: 198, rotation: 0 });
+    const tall = await importFile('t.png', makePng(3, 4), { imagePageSize: 'image' });
+    expect(tall.pages[0]).toEqual({ width: 594, height: 792, rotation: 0 });
+  });
+
+  it("'image' keeps the page of an extreme shape wide enough for PDF viewers", async () => {
+    const strip = await importFile('strip.png', makePng(1000, 1), { imagePageSize: 'image' });
+    expect(strip.pages[0]).toEqual({ width: 792, height: 3, rotation: 0 });
+  });
+
+  it('does not touch the pages of a PDF', async () => {
+    const src = await importFile('d.pdf', await makePdf([{ label: 'x', width: 300, height: 500 }]), { imagePageSize: 'A4' });
+    expect(src.pages[0]).toMatchObject({ width: 300, height: 500 });
+  });
+});
+
 describe('createBlankPageSource', () => {
   it('creates a one-page blank PDF of the requested size', async () => {
     const src = await createBlankPageSource(595.28, 841.89);

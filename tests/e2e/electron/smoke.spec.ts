@@ -95,7 +95,17 @@ test('exposes window.pdfEditor with versions that match the main process', async
     expect(versions).toEqual(mainVersions);
 
     const api = await page.evaluate(() => Object.keys(window.pdfEditor ?? {}).sort());
-    expect(api).toEqual(['onMenuCommand', 'onOpenFiles', 'openFiles', 'saveFile', 'setDirty', 'versions']);
+    expect(api).toEqual([
+      'beginImageFolder',
+      'endImageFolder',
+      'onMenuCommand',
+      'onOpenFiles',
+      'openFiles',
+      'saveFile',
+      'setDirty',
+      'versions',
+      'writeImage',
+    ]);
   } finally {
     await app.close();
     await rm(userData, { recursive: true, force: true });

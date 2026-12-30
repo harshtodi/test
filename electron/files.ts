@@ -3,7 +3,7 @@
  * `open-file` events and the native open dialog all end up here.
  */
 import fs from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FileFilter } from 'electron';
@@ -26,7 +26,29 @@ export const OPEN_DIALOG_FILTERS: readonly FileFilter[] = [
   { name: 'All files', extensions: ['*'] },
 ];
 
-export const SAVE_DIALOG_FILTERS: readonly FileFilter[] = [{ name: 'PDF', extensions: ['pdf'] }];
+/** File types the renderer may save, by extension. */
+const SAVE_FILTERS = {
+  '.pdf': { name: 'PDF', extensions: ['pdf'] },
+  '.png': { name: 'PNG image', extensions: ['png'] },
+  '.jpg': { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+} satisfies Record<string, FileFilter>;
+export type SaveExtension = keyof typeof SAVE_FILTERS;
+
+/** What a suggested file name asks to be saved as; anything unknown is a PDF. */
+export function saveExtension(name: string): SaveExtension {
+  const ext = path.extname(name).toLowerCase();
+  return ext in SAVE_FILTERS ? (ext as SaveExtension) : '.pdf';
+}
+
+export function saveFilter(ext: SaveExtension): FileFilter {
+  return SAVE_FILTERS[ext];
+}
+
+/** Add `ext` unless the chosen path already has it (or `.jpeg` for `.jpg`). */
+export function withExtension(file: string, ext: SaveExtension): string {
+  const allowed: readonly string[] = SAVE_FILTERS[ext].extensions;
+  return allowed.includes(path.extname(file).slice(1).toLowerCase()) ? file : file + ext;
+}
 
 export function isOpenableFile(file: string): boolean {
   return OPENABLE_EXTENSIONS.has(path.extname(file).toLowerCase());
@@ -88,14 +110,37 @@ export async function readOpenedFiles(paths: readonly string[]): Promise<ReadFil
   return { files, failures };
 }
 
-/** Sanitize a renderer-provided file name for use in a save dialog. */
-export function sanitizeFileName(name: unknown, fallback = 'document.pdf'): string {
-  if (typeof name !== 'string') return fallback;
-  let base = path.basename(name.replace(/[\\/]/g, '/')).trim();
-  // Characters that are illegal on Windows (and awkward everywhere else).
+/** One path component without directories or characters that are illegal on Windows. May be empty. */
+function cleanBaseName(name: unknown): string {
+  if (typeof name !== 'string') return '';
+  const base = path.basename(name.replace(/[\\/]/g, '/')).trim();
   // eslint-disable-next-line no-control-regex
-  base = base.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/^\.+$/, '');
+  return base.replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/^\.+$/, '');
+}
+
+/** Sanitize a renderer-provided file name (PDF or image) for use in a save dialog. */
+export function sanitizeFileName(name: unknown, fallback = 'document.pdf'): string {
+  const base = cleanBaseName(name);
   if (!base) return fallback;
-  if (!/\.pdf$/i.test(base)) base += '.pdf';
-  return base.length > 200 ? `${base.slice(0, 196)}.pdf` : base;
+  const ext = saveExtension(base);
+  const full = withExtension(base, ext);
+  return full.length > 200 ? `${full.slice(0, 200 - ext.length)}${ext}` : full;
+}
+
+/** Sanitize a renderer-provided folder name. Windows drops trailing dots and spaces, so we do too. */
+export function sanitizeFolderName(name: unknown, fallback = 'images'): string {
+  return cleanBaseName(name).slice(0, 150).replace(/[. ]+$/, '') || fallback;
+}
+
+/** Create a folder that did not exist before: `name`, else `name (2)`, `name (3)` ... */
+export async function createNewFolder(parent: string, name: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const folder = path.join(parent, n === 1 ? name : `${name} (${n})`);
+    try {
+      await mkdir(folder);
+      return folder;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || n >= 1000) throw err;
+    }
+  }
 }

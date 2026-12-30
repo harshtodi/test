@@ -3,8 +3,8 @@
  *
  * - PDFs keep their ORIGINAL bytes (never re-saved); only per-page metadata
  *   (visible box size, /Rotate) is extracted with pdf-lib.
- * - Images (PNG, JPEG) become a one-page US Letter PDF with the image scaled
- *   to fit and centered. A JPEG's EXIF orientation becomes the page's /Rotate,
+ * - Images (PNG, JPEG) become a one-page PDF with the image scaled to fit and
+ *   centered: US Letter unless another {@link ImagePageSize} is asked for. A JPEG's EXIF orientation becomes the page's /Rotate,
  *   so phone photos come in the way every viewer shows them. WebP and other
  *   formats must be converted to PNG by the caller first (the UI does this
  *   with a canvas).
@@ -14,11 +14,18 @@
  */
 import { PDFDocument, ParseSpeeds, degrees } from 'pdf-lib';
 import type { PDFImage, PDFPage } from 'pdf-lib';
-import type { Rotation, SourceDoc, SourcePageInfo } from './types';
+import { PAGE_SIZES } from './types';
+import type { ImagePageSize, Rotation, SourceDoc, SourcePageInfo } from './types';
 import { newId } from './ids';
 import { detectFileKind, encryptedMessage, getPageRotation, getVisibleBox, repairPageTree } from './pdf-utils';
 
-const LETTER = { width: 612, height: 792 } as const;
+/** Smallest page side PDF viewers accept (points). */
+const MIN_PAGE_SIDE = 3;
+
+export interface ImportOptions {
+  /** Page made for an image file (ignored for PDFs). Defaults to Letter. */
+  imagePageSize?: ImagePageSize;
+}
 
 /**
  * Options accepted by pdf-lib when we only read a document. `Fastest` disables
@@ -33,7 +40,7 @@ const LOAD_OPTIONS = { ignoreEncryption: true, updateMetadata: false, parseSpeed
  * Throws an `Error` with a user-friendly message for encrypted, corrupt or
  * unsupported input.
  */
-export async function importFile(name: string, bytes: Uint8Array): Promise<SourceDoc> {
+export async function importFile(name: string, bytes: Uint8Array, options: ImportOptions = {}): Promise<SourceDoc> {
   if (!(bytes instanceof Uint8Array)) throw new Error(`${name}: expected file bytes`);
   if (bytes.length === 0) throw new Error(`${name} is empty`);
 
@@ -43,7 +50,7 @@ export async function importFile(name: string, bytes: Uint8Array): Promise<Sourc
       return importPdf(name, bytes);
     case 'png':
     case 'jpeg':
-      return importImage(name, bytes, kind);
+      return importImage(name, bytes, kind, options.imagePageSize ?? 'Letter');
     case 'webp':
       throw new Error(`${name} is a WebP image, which must be converted to PNG before import`);
     default:
@@ -78,7 +85,20 @@ function readPageInfo(page: PDFPage): SourcePageInfo {
   return { width: box.x1 - box.x0, height: box.y1 - box.y0, rotation: getPageRotation(page) };
 }
 
-async function importImage(name: string, bytes: Uint8Array, kind: 'png' | 'jpeg'): Promise<SourceDoc> {
+/** Displayed page size for an image of the given displayed size (any unit). */
+function imagePageDimensions(width: number, height: number, size: ImagePageSize): { width: number; height: number } {
+  if (size === 'image') {
+    // The image's shape, with the long side of a Letter page: a 12-megapixel
+    // photo keeps its pixels but not a page metres wide, on which text and
+    // signatures (sized in points) would come out tiny.
+    const scale = PAGE_SIZES.Letter.height / Math.max(width, height);
+    return { width: Math.max(MIN_PAGE_SIDE, width * scale), height: Math.max(MIN_PAGE_SIDE, height * scale) };
+  }
+  const paper = PAGE_SIZES[size];
+  return width > height ? { width: paper.height, height: paper.width } : { width: paper.width, height: paper.height };
+}
+
+async function importImage(name: string, bytes: Uint8Array, kind: 'png' | 'jpeg', size: ImagePageSize): Promise<SourceDoc> {
   const doc = await PDFDocument.create();
   let image: PDFImage;
   try {
@@ -95,15 +115,13 @@ async function importImage(name: string, bytes: Uint8Array, kind: 'png' | 'jpeg'
   const rotation: Rotation = kind === 'jpeg' ? exifRotation(jpegExifOrientation(bytes)) : 0;
   const swapped = rotation === 90 || rotation === 270;
 
-  // Letter page oriented like the DISPLAYED image, image scaled to fit and
-  // centered. The unrotated page is the displayed page turned back.
+  // Page oriented like the DISPLAYED image, image scaled to fit and centered.
+  // The unrotated page is the displayed page turned back.
   const shownWidth = swapped ? image.height : image.width;
   const shownHeight = swapped ? image.width : image.height;
-  const landscape = shownWidth > shownHeight;
-  const displayWidth = landscape ? LETTER.height : LETTER.width;
-  const displayHeight = landscape ? LETTER.width : LETTER.height;
-  const pageWidth = swapped ? displayHeight : displayWidth;
-  const pageHeight = swapped ? displayWidth : displayHeight;
+  const display = imagePageDimensions(shownWidth, shownHeight, size);
+  const pageWidth = swapped ? display.height : display.width;
+  const pageHeight = swapped ? display.width : display.height;
 
   const fitted = image.scaleToFit(pageWidth, pageHeight);
   const page = doc.addPage([pageWidth, pageHeight]);

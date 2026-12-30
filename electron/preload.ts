@@ -39,6 +39,15 @@ const bridge = {
   saveFile(bytes: Uint8Array, suggestedName: string): Promise<SaveResult> {
     return ipcRenderer.invoke(IPC.saveFile, bytes, suggestedName) as Promise<SaveResult>;
   },
+  beginImageFolder(name: string): Promise<string | null> {
+    return ipcRenderer.invoke(IPC.beginImageFolder, name) as Promise<string | null>;
+  },
+  writeImage(name: string, bytes: Uint8Array): Promise<void> {
+    return ipcRenderer.invoke(IPC.writeImage, name, bytes) as Promise<void>;
+  },
+  endImageFolder(keep: boolean): Promise<void> {
+    return ipcRenderer.invoke(IPC.endImageFolder, keep === true) as Promise<void>;
+  },
   openFiles(): Promise<OpenedFile[] | null> {
     return ipcRenderer.invoke(IPC.openFiles) as Promise<OpenedFile[] | null>;
   },

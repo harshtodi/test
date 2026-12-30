@@ -159,6 +159,12 @@ export const PAGE_SIZES = {
 
 export type PageSizeName = keyof typeof PAGE_SIZES;
 
+/**
+ * Page made for an imported image: a paper size (image fitted and centered) or
+ * `'image'`, a page with exactly the image's shape and so no white borders.
+ */
+export type ImagePageSize = 'Letter' | 'A4' | 'image';
+
 /** Tools available in the page editor. */
 export type Tool =
   | 'select'
