@@ -13,7 +13,8 @@ concurrency:
 jobs:
   test:
     name: Check, build and test
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.56 has no Chromium for the Ubuntu 26.04 that ubuntu-latest became.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       CI: true
