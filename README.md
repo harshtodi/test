@@ -1,6 +1,6 @@
 # PDF Editor
 
-A desktop PDF editor for Windows, macOS and Linux that also runs in the browser. Drop PDFs or images in, merge them, rearrange / rotate / delete / duplicate pages, add text, draw and highlight, cover content with whiteout, sign, and save. Everything happens locally on your machine; no file ever leaves it.
+A desktop PDF editor for Windows, macOS and Linux that also runs in the browser. Drop PDFs or images in, merge them, rearrange / rotate / delete / duplicate pages, add text, draw and highlight, cover content with whiteout, sign, and save. It also converts PDF pages to images and images to PDF. Everything happens locally on your machine; no file ever leaves it.
 
 ![CI](../../actions/workflows/ci.yml/badge.svg)
 
@@ -28,6 +28,9 @@ Releases are produced automatically by pushing a tag such as `v0.1.0` (see `.git
    - **Pen (P)**, **Highlighter (H)**, **Rectangle (R)**, **Highlight box**, **Whiteout (W)** (covers existing content).
    - **Sign (G)** draws, types or uploads a signature once, keeps it for reuse, then click to place it. Drag the corner to resize.
 4. **Save** with `Ctrl/Cmd+S` or the *Save* button. The output is a standard, flattened PDF. *Save selected pages as…* exports a subset.
+5. **Convert** from the start screen, the *⋮* menu, or (desktop) the *File* menu:
+   - **PDF to images** saves all or selected pages as PNG or JPEG at 72, 150, 300 or 600 dpi, markings and signatures included. Several pages go into a new folder (desktop) or a ZIP file (web).
+   - **Images to PDF** puts each image on its own page, in the order you set, with pages shaped like the images or on Letter or A4 paper. *Save as PDF* writes a separate file; the other button opens the images as pages to edit first.
 
 Undo/redo: `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` (or `Ctrl+Y`). Zoom: `Ctrl/Cmd` + `+` / `-` / `0`, or `Ctrl`+wheel. `Delete` removes the selected annotation (or selected pages in the grid view).
 
